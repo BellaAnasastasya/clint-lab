@@ -1,6 +1,6 @@
 /* Versioned offline shell + persistent cache of online artwork. */
 'use strict';
-const SHELL='clint-lab-shell-v8';
+const SHELL='clint-lab-shell-v9';
 const ART='clint-lab-art-v1';
 const CORE=['./','./index.html','./data.js','./database-hero.json','./logic.js','./app.js','./manifest.webmanifest'];
 self.addEventListener('install',event=>{
