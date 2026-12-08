@@ -1,4 +1,28 @@
 'use strict';
+
+// Anti-zoom protection
+['gesturestart','gesturechange','gestureend'].forEach(type=>{
+  document.addEventListener(type,e=>{
+    if(e.cancelable)e.preventDefault();
+  },{passive:false});
+});
+
+['touchstart','touchmove'].forEach(type=>{
+  document.addEventListener(type,e=>{
+    if(e.touches.length>1&&e.cancelable){
+      e.preventDefault();
+    }
+  },{passive:false});
+});
+
+document.addEventListener('dblclick',e=>{
+  if(e.cancelable)e.preventDefault();
+},{passive:false});
+
+document.addEventListener('wheel',e=>{
+  if(e.ctrlKey&&e.cancelable)e.preventDefault();
+},{passive:false});
+
 const DATA=window.CLINT_DATA;
 const byId=x=>document.getElementById(x);
 const HERO=new Map(DATA.heroes.map(h=>[h.name,h]));
