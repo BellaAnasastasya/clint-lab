@@ -1,7 +1,7 @@
 /* Versioned offline shell + persistent cache of online artwork. */
 'use strict';
-const SHELL='clint-lab-shell-v10';
-const ART='clint-lab-art-v2';
+const SHELL='clint-lab-shell-v11';
+const ART='clint-lab-art-v3';
 const CORE=['./','./index.html','./data.js','./database-hero.json','./logic.js','./app.js','./manifest.webmanifest'];
 self.addEventListener('install',event=>{
   event.waitUntil(caches.open(SHELL).then(c=>c.addAll(CORE)).then(()=>self.skipWaiting()));
