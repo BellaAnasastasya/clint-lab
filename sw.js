@@ -1,36 +1,16 @@
-/* Versioned offline shell + persistent cache of online artwork. */
-'use strict';
-const SHELL='clint-lab-shell-v11';
+const CACHE='clint-lab-shell-v12';
 const ART='clint-lab-art-v3';
-const CORE=['./','./index.html','./data.js','./database-hero.json','./logic.js','./app.js','./manifest.webmanifest'];
-self.addEventListener('install',event=>{
-  event.waitUntil(caches.open(SHELL).then(c=>c.addAll(CORE)).then(()=>self.skipWaiting()));
-});
-self.addEventListener('activate',event=>{
-  event.waitUntil(Promise.all([
-    caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('clint-lab-shell-')&&k!==SHELL).map(k=>caches.delete(k)))),
-    self.clients.claim()
-  ]));
-});
-self.addEventListener('fetch',event=>{
-  const req=event.request;
-  if(req.method!=='GET')return;
-  const url=new URL(req.url);
-  if(req.mode==='navigate'){
-    event.respondWith(fetch(req).then(r=>r.ok?r:Promise.reject('not ok')).catch(()=>caches.match('./index.html')));
-    return;
-  }
-  if(req.destination==='image'){
-    event.respondWith(caches.open(ART).then(async c=>{
-      const cached=await c.match(req);
-      if(cached)return cached;
-      const response=await fetch(req);
-      if(response.ok||response.type==='opaque')c.put(req,response.clone()).catch(()=>{});
-      return response;
-    }));
-    return;
-  }
-  if(url.origin===self.location.origin){
-    event.respondWith(caches.match(req).then(hit=>hit||fetch(req)));
-  }
+const DATA='clint-lab-data-v1';
+const SHELL=['./','./index.html','./manifest.webmanifest','./icon-180.png','./icon-192.png','./icon-512.png'];
+self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL)).then(()=>self.skipWaiting())));
+self.addEventListener('activate',e=>e.waitUntil(Promise.all([caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('clint-lab-shell-')&&![CACHE,ART,DATA].includes(k)).map(k=>caches.delete(k)))),self.clients.claim()])));
+self.addEventListener('fetch',e=>{
+ const r=e.request;if(r.method!=='GET')return;
+ const same=new URL(r.url).origin===self.location.origin;
+ if(r.mode==='navigate'){
+  e.respondWith(fetch(r).then(async res=>{if(res.ok){const c=await caches.open(CACHE);await c.put('./index.html',res.clone());}return res;}).catch(async()=>{const c=await caches.open(CACHE);return await c.match('./index.html')||Response.error()}));return;
+ }
+ if(r.destination==='image'||same){
+  e.respondWith((async()=>{const c=await caches.open(r.destination==='image'?ART:CACHE),hit=await c.match(r);if(hit)return hit;const res=await fetch(r);if(res.ok||res.type==='opaque'){try{await c.put(r,res.clone())}catch{}}return res})()); 
+ }
 });

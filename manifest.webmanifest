@@ -2,7 +2,7 @@
   "id": "./",
   "name": "Clint Lab — Adaptive Sniper",
   "short_name": "Clint Lab",
-  "description": "Generator build Clint sesuai draft musuh dan teman. Offline setelah gambar diunduh.",
+  "description": "Clint Lab: adaptive burst, crit, penetration, dan rotasi skill. Full Core, offline setelah cache pertama.",
   "lang": "id",
   "start_url": "./index.html",
   "scope": "./",
