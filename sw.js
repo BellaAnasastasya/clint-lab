@@ -1,4 +1,4 @@
-const CACHE='clint-lab-shell-v12';
+const CACHE='clint-lab-shell-v13';
 const ART='clint-lab-art-v3';
 const DATA='clint-lab-data-v1';
 const SHELL=['./','./index.html','./manifest.webmanifest','./icon-180.png','./icon-192.png','./icon-512.png'];
