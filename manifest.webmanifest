@@ -2,7 +2,7 @@
   "id": "./",
   "name": "Clint Lab — Adaptive Sniper",
   "short_name": "Clint Lab",
-  "description": "Clint Lab: adaptive burst, crit, penetration, dan rotasi skill. Full Core, offline setelah cache pertama.",
+  "description": "Clint Lab: adaptive critical, pasif, penetrasi, counter draft dan rotasi skill. Core online dengan snapshot offline.",
   "lang": "id",
   "start_url": "./index.html",
   "scope": "./",
