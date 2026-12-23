@@ -36,9 +36,9 @@ async function loadCore(){
       const r=await fetch('./core-fallback/database-'+k+'.json');if(!r.ok)throw Error('Snapshot '+k+' tidak tersedia');return [k,await r.json()];
     }));return Object.fromEntries(entries);
   }});
-  const status=result.source==='network'?(result.cacheSaved?'Core online':'Core online · cache gagal'):result.source==='cache'?'Core cached':'Snapshot bawaan';
-  const date=result.savedAt?new Date(result.savedAt).toLocaleDateString('id-ID'):result.source==='bundled'?'22 Des 2026':'tanggal cache lama tidak tersedia';
-  return {core:result.data,status:status+' · '+date};
+  const status=result.source==='network'?(result.cacheSaved?'Core online':'Core online · cache gagal'):result.source==='cache'?'Core cached':'Core backup';
+  console.info('Clint Lab Core',{source:result.source,savedAt:result.savedAt,patch:result.data.hero.patch,version:result.data.hero.coreVersion,warning:result.warning});
+  return {core:result.data,status};
 }
 function adaptCore(core){
   const num=v=>Number.isFinite(v)?v:0,cap=(v,min=0,max=3)=>Math.max(min,Math.min(max,v));
@@ -469,7 +469,7 @@ async function downloadImages(){
     byId('result').innerHTML='<div class="empty">Data hero tidak lengkap.</div>';return;
   }
   loadDraft();byId('logo').innerHTML=face(heroUrls('Clint'),'Clint');
-  document.querySelector('.sub').textContent=DATA.heroCount+' profil · '+status+' · '+DATA.coreVersion;
+  document.querySelector('.sub').textContent=DATA.heroCount+' profil · '+status+' · 4/4';
   document.querySelector('.ver').textContent=DATA.patch;
   byId('deepTitle').textContent='Database hero individual · '+DATA.heroCount+' profil';
   for(const s of ['enemy','ally']){byId(s+'Search').addEventListener('input',()=>renderTeam(s));renderTeam(s);}
@@ -485,6 +485,11 @@ function profileHTML(name){const q=DATA.profiles[name],h=HERO.get(name);if(!q||!
 function renderDatabase(){const term=byId('deepSearch').value.toLowerCase().trim();const list=DATA.heroes.filter(h=>h.name.toLowerCase().includes(term));byId('deepList').innerHTML=list.map(h=>`<button class="suggest" data-hero="${esc(h.name)}">${face(heroUrls(h.name),h.name,true)}<span>${esc(h.name)}</span></button>`).join('');byId('deepList').querySelectorAll('[data-hero]').forEach(b=>b.onclick=()=>{byId('deepProfile').innerHTML=profileHTML(b.dataset.hero);});}
 function renderAnalysis(r){const f=x=>Math.round(x);return `<div class="plan"><b>Otomatis: ${esc(r.autoFocus)}</b><div>${esc(r.autoReason)}</div><div>Skor draft: ${f(r.autoScore)} (indeks estimasi)</div><b>Model damage komparatif</b><div>Crit chance ≈ ${f(r.metrics.chance*100)}% · Crit multiplier ≈ ${f(r.metrics.mult*100)}% · CDR model ${Math.min(40,r.metrics.cdr)}% · AS item +${r.metrics.speed}%</div><div>Pasif ≈ ${f(r.metrics.expected)} · crit ≈ ${f(r.metrics.peak)} · bonus crit rata-rata +${f(r.metrics.critGain)}</div><div>Combo: ${f(r.metrics.combo)} · 3s: ${f(r.metrics.d3)} · 5s: ${f(r.metrics.d5)} · 10s: ${f(r.metrics.d10)}</div><div>Basic ≈ ${f(r.metrics.basicExpected)} · proc Endless ≈ ${f(r.metrics.proc)}<br>Armor target ≈ ${f(r.metrics.armor)} · Penetrasi ${f(r.metrics.pct*100)}% + ${f(r.metrics.flat)}<br>Skor netral ${f(r.metrics.rawScore)} · bobot gaya crit ×${r.metrics.critFit.toFixed(2)}</div><div class="tip">${esc(DATA.modelNote)}</div></div><details class="notes"><summary>Referensi build dengan sepatu (bukan pilihan manual)</summary>${r.alternatives.map(x=>`<div class="why"><b>${esc(x.label)} · indeks ${f(x.metrics.expected)} / peak ${f(x.metrics.peak)} · skor draft ${f(x.autoScore)}</b><span>${esc(x.order.map(i=>DATA.items[i].label).join(' → '))}</span></div>`).join('')}</details><details class="notes" ${selected.enemy.length||selected.ally.length?'open':''}><summary>Counter & sinergi hero terpilih</summary>${r.enemyProfiles.map(x=>`<div class="why"><b>⚔ ${esc(x.name)} · ancaman ${x.counterScore}/100</b><span>${esc(x.threat)}</span><span>${esc(x.response)}</span></div>`).join('')}${r.allyProfiles.map(x=>`<div class="why"><b>🛡 ${esc(x.name)} · sinergi ${x.synergyScore}/100</b><span>${esc(x.ally)}</span></div>`).join('')||''}${!selected.enemy.length&&!selected.ally.length?'<div class="tip">Pilih hero untuk analisis matchup.</div>':''}</details>`;}
 
-}catch(e){console.error(e);document.getElementById('result').textContent='Database gagal dimuat: '+e.message;}
+}catch(e){
+  console.error('Clint Lab Core',e);
+  document.querySelector('.sub').textContent='Core error · 0/4';
+  document.querySelector('.ver').textContent='—';
+  document.getElementById('result').textContent='Core gagal dimuat. Hubungkan internet lalu muat ulang.';
+}
 })();
 </script></body></html>
