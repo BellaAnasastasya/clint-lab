@@ -1,8 +1,8 @@
-const CACHE='clint-lab-shell-v16';
+const CACHE='clint-lab-shell-v17';
 const ART='clint-lab-art-v4';
 const DATA='clint-lab-data-v2';
 const LEGACY_DATA='clint-lab-data-v1';
-const SHELL=['./index.html','./database-loader.js?v=15','./manifest.webmanifest','./core-fallback/database-hero.json','./core-fallback/database-item.json','./core-fallback/database-emblem.json','./core-fallback/database-spell.json'];
+const SHELL=['./index.html','./database-loader.js?v=15','./manifest.webmanifest'];
 const ICONS=['./icon-180.png','./icon-192.png','./icon-512.png'];
 self.addEventListener('install',e=>e.waitUntil((async()=>{
   const cache=await caches.open(CACHE);
