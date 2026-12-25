@@ -17,7 +17,7 @@ const ITEM_POLICY={"rapid":{"name":"Rapid Boots","desc":"Mobilitas rotasi","why"
 const BASE='https://raw.githubusercontent.com/BellaAnasastasya/mlbb-core/main/';
 const files=['hero','item','emblem','spell'];
 const ITEM_IDS={rapid:'rapid-boots',magic:'magic-boots',tough:'tough-boots',warrior:'warrior-boots',berserker:'berserkers-fury',endless:'endless-battle',gun:'malefic-gun',blade:'blade-of-despair',sea:'sea-halberd',nature:'wind-of-nature',meteor:'rose-gold-meteor',immortal:'immortality',hepta:'blade-of-the-heptaseas',hunter:'hunter-strike',dragon:'great-dragon-spear',haas:'haass-claws',wind:'windtalker',roar:'malefic-roar',swift:'swift-boots'};
-const ITEM_LABELS={rapid:'Rotasi / spacing',magic:'Rotasi skill / CDR',tough:'Magic defense / CC',warrior:'Physical defense',berserker:'Core critical burst',endless:'Skill → basic / true damage',gun:'Penetrasi / jarak',blade:'Raw attack / finishing',sea:'Antiheal',nature:'Aktif anti-physical',meteor:'Anti-magic / shield',immortal:'Revive / survival',hepta:'Penetrasi / first hit',hunter:'Penetrasi / mobilitas',dragon:'Critical / CDR',haas:'Critical / lifesteal',wind:'Critical / attack speed',roar:'Penetrasi armor tebal',swift:'Attack speed'};
+const ITEM_LABELS={rapid:'Rotasi / spacing',magic:'Rotasi skill / CDR',tough:'Magic defense / CC',warrior:'Physical defense',berserker:'Core critical burst',endless:'Skill → pasif · true DMG + heal',gun:'Penetrasi / jarak',blade:'Raw attack / finishing',sea:'Antiheal',nature:'Aktif anti-physical',meteor:'Anti-magic / shield',immortal:'Revive / survival',hepta:'Penetrasi / first hit',hunter:'Penetrasi / mobilitas',dragon:'Critical / CDR',haas:'Critical / lifesteal',wind:'Critical / attack speed',roar:'Penetrasi armor tebal',swift:'Attack speed'};
 const urls=x=>Array.isArray(x?.imageUrls)?[...new Set(x.imageUrls.filter(u=>typeof u==='string'&&u.startsWith('https://')))]:[];
 const itemUrls=x=>[...new Set(urls(x).flatMap(u=>u.includes('mlbbhub.com/images/items/')&&u.endsWith('.png')?[u.slice(0,-4)+'.webp',u]:[u]))];
 function lookupItem(c,id){return MLBBCore.findItem(c.item,ITEM_IDS[id])||MLBBCore.findItem(c.item,ITEM_POLICY[id].name);}
@@ -31,12 +31,8 @@ function validate(c){
   return c;
 }
 async function loadCore(){
-  const result=await MLBBCore.load(BASE,{timeoutMs:6500,validateExtra:validate,cacheName:'clint-lab-data-v2',legacyKey:'clint-lab-core-bundle-v1',legacyCache:'clint-lab-data-v1',preferBundledIfNewer:true,fallback:async()=>{
-    const entries=await Promise.all(files.map(async k=>{
-      const r=await fetch('./core-fallback/database-'+k+'.json');if(!r.ok)throw Error('Snapshot '+k+' tidak tersedia');return [k,await r.json()];
-    }));return Object.fromEntries(entries);
-  }});
-  const status=result.source==='network'?(result.cacheSaved?'Core online':'Core online · cache gagal'):result.source==='cache'?'Core cached':'Core backup';
+  const result=await MLBBCore.load(BASE,{timeoutMs:6500,validateExtra:validate,cacheName:'clint-lab-data-v2',legacyKey:'clint-lab-core-bundle-v1',legacyCache:'clint-lab-data-v1'});
+  const status=result.source==='network'?(result.cacheSaved?'Core online':'Core online · cache gagal'):'Core cached';
   console.info('Clint Lab Core',{source:result.source,savedAt:result.savedAt,patch:result.data.hero.patch,version:result.data.hero.coreVersion,warning:result.warning});
   return {core:result.data,status};
 }
@@ -207,44 +203,66 @@ function adaptCore(core){
       };
       const passive=shot(atk,true),basic=shot(atk,false),proc=atk*procPct;
       const cdr=cap(t.cdr,0,40)/100;
-      const bonusAS=has('haas')?param('haas','attackSpeedBonusPct')*chance:0;
-      const attackInterval=Math.max(.38,.95/(1+(t.speed+bonusAS)/100));
-      // Single-target timeline; each cast arms one enhanced attack. No double counting.
+      // Skill-first timeline. AS affects attack readiness, never skill cooldowns.
+      // Filler opportunities are weighted for time spent repositioning between casts.
       const windows=[3,5,10],out={},counts={skill:0,enhanced:0,basic:0,proc:0},breakdown={skill:0,enhanced:0,basic:0,proc:0,item:0};
-      let time=0,nextS1=0,nextUlt=0,charges=coeff.ultCharges,nextRecharge=Infinity,nextProc=0,pending=false,pendingUntil=0,firstHit=true;
-      let damage=0,wi=0;
+      const fillerRate=.55-.20*pressure, healBase=param('endless','healBase',80),healRatio=param('endless','healPhysicalAttackPct',40)/100;
+      let time=0,nextS1=0,nextUlt=0,charges=coeff.ultCharges,nextRecharge=Infinity,nextProc=0,nextAttack=0;
+      let damage=0,wi=0,procHeal=0,lifeHeal=0,lastAttack=-Infinity,physicalEnhanced=0;
       function add(type,value){damage+=value;breakdown[type]+=value;}
-      function checkpoint(){while(wi<windows.length&&time>=windows[wi]-1e-8){out[windows[wi]]=damage;wi++;}}
+      function checkpoint(){while(wi<windows.length&&time>=windows[wi]-1e-8)out[windows[wi++]]=damage;}
       while(time<10-1e-8){
         checkpoint();
+        while(time>=nextRecharge-1e-8){charges++;nextRecharge=charges>=coeff.ultCharges?Infinity:nextRecharge+coeff.ultCd*(1-cdr);}
         const lowHpUptime=has('blade')?cap((time-3)/7,0,1)*.45:0;
         const a=atk*(1+param('blade','attackBonusPct')/100*lowHpUptime);
-        if(time>=nextRecharge){charges=Math.min(coeff.ultCharges,charges+1);nextRecharge=charges===coeff.ultCharges?Infinity:nextRecharge+coeff.ultCd*(1-cdr);}
-        let skill='';
-        if(!pending&&time>=nextS1-1e-8){skill='s1';nextS1=time+coeff.skillCd*(1-cdr);}
-        else if(!pending&&charges>0&&time>=nextUlt-1e-8){skill='ult';charges--;if(!Number.isFinite(nextRecharge))nextRecharge=time+coeff.ultCd*(1-cdr);nextUlt=time+1.2;}
-        if(skill){add('skill',(skill==='s1'?(coeff.s1Base+coeff.s1Atk*a)*coeff.s1Hits:coeff.ultBase+coeff.ultAtk*a)*factor);counts.skill++;
-          pending=true;pendingUntil=time+param('endless','triggerWindowSec',3);time+=.25;continue;}
-        const enhanced=pending;pending=false;
-        add(enhanced?'enhanced':'basic',shot(a,enhanced).expected);counts[enhanced?'enhanced':'basic']++;
-        if(enhanced&&has('endless')&&time<=pendingUntil&&time>=nextProc-1e-8){add('proc',a*procPct);counts.proc++;nextProc=time+procCD;}
-        if(firstHit&&hepta){add('item',hepta*factor);firstHit=false;}
-        time+=attackInterval;
+        const ready=Math.min(nextS1,Math.max(nextUlt,charges?0:nextRecharge));
+        const enhanced=ready<=time+1e-8;
+        const bonusAS=has('haas')&&time-lastAttack<param('haas','durationSec',2)?param('haas','attackSpeedBonusPct')*chance:0;
+        const interval=Math.max(.38,.95/(1+(t.speed+bonusAS)/100));
+        const castAt=time;
+        if(enhanced){
+          const s1=nextS1<=time+1e-8;
+          if(s1)nextS1=time+coeff.skillCd*(1-cdr);
+          else{charges--;if(!Number.isFinite(nextRecharge))nextRecharge=time+coeff.ultCd*(1-cdr);nextUlt=time+1.2;}
+          add('skill',(s1?(coeff.s1Base+coeff.s1Atk*a)*coeff.s1Hits:coeff.ultBase+coeff.ultAtk*a)*factor);
+          counts.skill++;time=Math.max(time+.25,nextAttack);checkpoint();if(time>=10-1e-8)break;
+        }else if(nextAttack>time+1e-8||time+interval>ready+.25+1e-8){
+          time=nextAttack>time+1e-8?Math.min(nextAttack,ready):ready;continue;
+        }
+        const weight=enhanced?1:fillerRate,type=enhanced?'enhanced':'basic';
+        const hit=shot(a,enhanced).expected,physicalHit=Math.max(0,hit-a*mult*critTruePct*chance);
+        add(type,hit*weight);counts[type]+=weight;
+        lifeHeal+=physicalHit*weight*t.lifesteal/100;
+        if(enhanced)physicalEnhanced+=physicalHit;
+        if(enhanced&&has('endless')&&time-castAt<=param('endless','triggerWindowSec',3)&&time>=nextProc-1e-8){
+          add('proc',a*procPct);counts.proc++;procHeal+=healBase+a*healRatio;nextProc=time+procCD;
+        }
+        if(counts.enhanced===1&&enhanced&&hepta)add('item',hepta*factor);
+        lastAttack=time;nextAttack=time+interval;time+=.12;
       }
-      checkpoint();while(wi<windows.length)out[windows[wi++]]=damage;
+      while(wi<windows.length)out[windows[wi++]]=damage;
       const skillCombo=((coeff.s1Base+coeff.s1Atk*atk)*coeff.s1Hits+coeff.ultBase+coeff.ultAtk*atk)*factor;
       const combo=skillCombo+2*passive.expected+proc+hepta*factor;
       const matchupHP=cap(bulky/9,0,1),seaBonus=has('sea')?param('sea','damageBonusPct')/100*matchupHP:0;
       const spacing=1+(has('gun')?param('gun','basicAttackRangeBonusPct',12)/100*(.45+.65*pressure):0)+(has('hunter')?param('hunter','movementSpeedBonusPct',50)/100*.12*(.5+pressure*.5):0)+(has('dragon')?param('dragon','movementSpeedBonusPct')/100*.12*(.5+pressure*.5):0)+(boot==='rapid'?.035:0)+t.movePct/100*.2+(emblem.movementSpeedPct||0)/100*.15+talent(2,'movementSpeedPct')/100*.04;
-      const safety=1+(has('nature')?Math.min(.23,physicalRisk*.012*param('nature','physicalImmunitySec',2)/2):0)+(has('meteor')?Math.min(.20,magicRisk*.017*param('meteor','maxHybridDefense',50)/50):0)+(boot==='tough'?Math.min(.11,.04+crowd*.008):0)+(boot==='warrior'?Math.min(.09,physicalRisk*.008):0)+Math.min(.10,t.lifesteal/100*(.15+pressure*.15))+(has('immortal')&&hardDive?.08:0);
+      const safety=1+(has('nature')?Math.min(.23,physicalRisk*.012*param('nature','physicalImmunitySec',2)/2):0)+(has('meteor')?Math.min(.20,magicRisk*.017*param('meteor','maxHybridDefense',50)/50):0)+(boot==='tough'?Math.min(.11,.04+crowd*.008):0)+(boot==='warrior'?Math.min(.09,physicalRisk*.008):0)+(has('immortal')&&hardDive?.08:0);
       const remainingHeal=has('sea')?(data.items.sea.params?.antiheal?.remainingHealShieldPct??60):100;
       const anti=has('sea')?1+Math.min(.18,heal*.019)*(1-remainingHeal/100)/.4:1;
-      const rawScore=(combo*(.85+pressure*.25)+out[5]*.26+out[10]*.19)*spacing*safety*anti*(1+seaBonus);
-      const critGain=passive.expected-passive.normal;
-      // Style utility rewards meaningful crit chance and incremental passive damage.
-      const critFit=1+.16*cap(chance/critTarget,0,1)+.08*cap(critGain/Math.max(1,passive.normal),0,1);
-      const score=rawScore*critFit;
-      return {ids,metrics:{...t,chance,mult,peak:passive.peak,expected:passive.expected,normal:passive.normal,basicExpected:basic.expected,critGain,proc,combo,d3:out[3],d5:out[5],d10:out[10],armor,flat,pct,atk,critFit,rawScore,counts,breakdown},score};
+      // Fixed reference scales keep comparisons stable for full builds and purchase order.
+      // Split true damage and crit uplift out of physical damage to avoid scoring them twice.
+      const critGain=passive.expected-passive.normal,physicalCrit=atk*(mult-1)*chance*factor;
+      const rotation=(breakdown.skill+physicalEnhanced+breakdown.basic+breakdown.item)/5;
+      const shortTrade=cap(.35+.10*denial+.06*crowd-.06*bulky,.15,.75);
+      const truePerCycle=shortTrade*(proc+atk*mult*chance*critTruePct)+(1-shortTrade)*(breakdown.proc+(counts.enhanced+counts.basic)*atk*mult*chance*critTruePct)/5;
+      const hpBonus=ids.reduce((v,id)=>v+(data.items[id].stats?.hp||0),0);
+      const sustain=procHeal+lifeHeal;
+      const rawScore=10000*(.30*(passive.normal+physicalCrit)/760+
+        .25*(skillCombo+2*passive.normal+hepta*factor)/2650+
+        .15*(.65*cap(chance/critTarget,0,1)+.35*cap(physicalCrit/400,0,1.5))+
+        .10*truePerCycle/310+.10*(.6*rotation/3000+.4*counts.enhanced/7)+.10*cap((sustain+hpBonus)/1900,0,1.3));
+      const score=rawScore*(1+.75*(spacing-1))*safety*anti*(1+seaBonus);
+      return {ids,metrics:{...t,chance,mult,peak:passive.peak,expected:passive.expected,normal:passive.normal,basicExpected:basic.expected,critGain,proc,combo,d3:out[3],d5:out[5],d10:out[10],armor,flat,pct,atk,procHeal,lifeHeal,sustain,rawScore,counts,breakdown},score};
     }
     function choose(start,arr,left){if(!left){for(const b of bootsPool)candidates.push(evaluate([b,...required,...arr]));return;}for(let i=start;i<=optional.length-left;i++)choose(i+1,[...arr,optional[i]],left-1);}
     choose(0,[],5-required.length);
@@ -281,7 +299,7 @@ function adaptCore(core){
     const autoFocus=m.chance>=.45?'Critical burst':m.chance>0?'Hybrid skill + crit':'Penetration / burst';
     const notes={magic:'CDR untuk rotasi dan S2.',tough:'Prioritas perlindungan magic/CC.',warrior:'Prioritas tekanan fisik.',rapid:'Rotasi dan spacing.',swift:'Ritme basic tambahan.',sea:'Antiheal saat sustain menghambat kill.',nature:'Aktif manual untuk physical damage; tidak menahan true damage.',meteor:'Slot perlindungan magic burst.',roar:'Penetrasi terhadap estimasi armor lawan.',gun:'Penetrasi dan spacing; jangkauan pasif perlu diuji.'};
     const enemyProfiles=enemies.map(h=>({name:h.name,...prof(h)})).sort((a,b)=>b.counterScore-a.counterScore);
-    return {order,replacement:late?.id,spell,style,tactic,tags:[autoFocus,hardHeal?'Antiheal':null,hardDive?'Waspada dive':null,hardControl?'Waspada CC':null].filter(Boolean),signals,notes,lateSwap:'Jual sepatu hanya saat late game dan posisi tetap aman. Lima item lainnya dipertahankan; pengganti dipilih berdasarkan model draft.',metrics:m,alternatives,autoFocus,autoReason:'Adaptive Critical: burst, crit pasif, rotasi, penetrasi, spacing & survival. Counter wajib tetap didahulukan; item crit tidak dikunci.',autoScore:active.score,enemyProfiles,emblem:data.emblem.name,talents:data.emblem.talents,selectedCounters:required,explanations:[],version:data.patch};
+    return {order,replacement:late?.id,spell,style,tactic,tags:[autoFocus,hardHeal?'Antiheal':null,hardDive?'Waspada dive':null,hardControl?'Waspada CC':null].filter(Boolean),signals,notes,lateSwap:'Jual sepatu hanya saat late game dan posisi tetap aman. Lima item lainnya dipertahankan; pengganti dipilih berdasarkan model draft.',metrics:m,alternatives,autoFocus,autoReason:'Utamakan skill → tembakan pasif. Gunakan basic biasa saat skill cooldown dan posisi aman.',autoScore:active.score,enemyProfiles,emblem:data.emblem.name,talents:data.emblem.talents,selectedCounters:required,explanations:[],version:data.patch};
   }
   function analyzeDraft(data,enemyNames=[],allyNames=[],opts={}){
     const byName=new Map(data.heroes.map(h=>[h.name,h]));
@@ -483,7 +501,7 @@ async function downloadImages(){
 
 function profileHTML(name){const q=DATA.profiles[name],h=HERO.get(name);if(!q||!h)return '';return `<div class="why"><b>${esc(name)} · ${esc(h.role)} · ${esc(h.tier)}</b><span>${esc(h.kit)}</span><span>Ancaman ${q.counterScore}/100 · Sinergi ${q.synergyScore}/100 (estimasi)</span><span>Mobilitas ${q.mobility}/3 · Akses ${q.access}/3 · Peel ${q.peel}/3 · Setup ${q.setup}/3</span><span>CC: ${esc(h.cc.join(', ')||'—')} ${h.controlProfile.some(c=>Number.isFinite(c.ccDuration))?'· '+esc(h.controlProfile.filter(c=>Number.isFinite(c.ccDuration)).map(c=>(c.skill||c.type)+' '+c.ccDuration+'s').join(', ')):''} · Damage: ${esc(q.damageTypes.join(', ')||'—')}</span><span><b>Ancaman:</b> ${esc(q.threat)}</span><span><b>Respons:</b> ${esc(q.response)}</span><span><b>Sinergi:</b> ${esc(q.ally)}</span><span>Fase: ${esc(q.phase)} · ${esc(q.review)}</span>${h.patchChange?`<span>Patch ${esc(h.patchChange.version)}: ${esc(h.patchChange.summary)}</span>`:''}</div>`;}
 function renderDatabase(){const term=byId('deepSearch').value.toLowerCase().trim();const list=DATA.heroes.filter(h=>h.name.toLowerCase().includes(term));byId('deepList').innerHTML=list.map(h=>`<button class="suggest" data-hero="${esc(h.name)}">${face(heroUrls(h.name),h.name,true)}<span>${esc(h.name)}</span></button>`).join('');byId('deepList').querySelectorAll('[data-hero]').forEach(b=>b.onclick=()=>{byId('deepProfile').innerHTML=profileHTML(b.dataset.hero);});}
-function renderAnalysis(r){const f=x=>Math.round(x);return `<div class="plan"><b>Otomatis: ${esc(r.autoFocus)}</b><div>${esc(r.autoReason)}</div><div>Skor draft: ${f(r.autoScore)} (indeks estimasi)</div><b>Model damage komparatif</b><div>Crit chance ≈ ${f(r.metrics.chance*100)}% · Crit multiplier ≈ ${f(r.metrics.mult*100)}% · CDR model ${Math.min(40,r.metrics.cdr)}% · AS item +${r.metrics.speed}%</div><div>Pasif ≈ ${f(r.metrics.expected)} · crit ≈ ${f(r.metrics.peak)} · bonus crit rata-rata +${f(r.metrics.critGain)}</div><div>Combo: ${f(r.metrics.combo)} · 3s: ${f(r.metrics.d3)} · 5s: ${f(r.metrics.d5)} · 10s: ${f(r.metrics.d10)}</div><div>Basic ≈ ${f(r.metrics.basicExpected)} · proc Endless ≈ ${f(r.metrics.proc)}<br>Armor target ≈ ${f(r.metrics.armor)} · Penetrasi ${f(r.metrics.pct*100)}% + ${f(r.metrics.flat)}<br>Skor netral ${f(r.metrics.rawScore)} · bobot gaya crit ×${r.metrics.critFit.toFixed(2)}</div><div class="tip">${esc(DATA.modelNote)}</div></div><details class="notes"><summary>Referensi build dengan sepatu (bukan pilihan manual)</summary>${r.alternatives.map(x=>`<div class="why"><b>${esc(x.label)} · indeks ${f(x.metrics.expected)} / peak ${f(x.metrics.peak)} · skor draft ${f(x.autoScore)}</b><span>${esc(x.order.map(i=>DATA.items[i].label).join(' → '))}</span></div>`).join('')}</details><details class="notes" ${selected.enemy.length||selected.ally.length?'open':''}><summary>Counter & sinergi hero terpilih</summary>${r.enemyProfiles.map(x=>`<div class="why"><b>⚔ ${esc(x.name)} · ancaman ${x.counterScore}/100</b><span>${esc(x.threat)}</span><span>${esc(x.response)}</span></div>`).join('')}${r.allyProfiles.map(x=>`<div class="why"><b>🛡 ${esc(x.name)} · sinergi ${x.synergyScore}/100</b><span>${esc(x.ally)}</span></div>`).join('')||''}${!selected.enemy.length&&!selected.ally.length?'<div class="tip">Pilih hero untuk analisis matchup.</div>':''}</details>`;}
+function renderAnalysis(r){const f=x=>Math.round(x);return `<div class="plan"><b>Otomatis: ${esc(r.autoFocus)}</b><div>${esc(r.autoReason)}</div><div>Skor draft: ${f(r.autoScore)} (indeks estimasi)</div><b>Model damage komparatif</b><div>Crit chance ≈ ${f(r.metrics.chance*100)}% · Crit multiplier ≈ ${f(r.metrics.mult*100)}% · CDR model ${Math.min(40,r.metrics.cdr)}% · AS item +${r.metrics.speed}%</div><div>Pasif ≈ ${f(r.metrics.expected)} · crit ≈ ${f(r.metrics.peak)} · bonus crit rata-rata +${f(r.metrics.critGain)}</div><div>Combo: ${f(r.metrics.combo)} · 3s: ${f(r.metrics.d3)} · 5s: ${f(r.metrics.d5)} · 10s: ${f(r.metrics.d10)}</div><div>Basic ≈ ${f(r.metrics.basicExpected)} · proc Endless ≈ ${f(r.metrics.proc)}<br>Armor target ≈ ${f(r.metrics.armor)} · Penetrasi ${f(r.metrics.pct*100)}% + ${f(r.metrics.flat)}<br>10 dtk · ${r.metrics.counts.enhanced} tembakan pasif · ≈ ${f(r.metrics.counts.basic)} basic biasa<br>Potensi heal sebelum antiheal dan batas HP · Endless ${f(r.metrics.procHeal)} (${r.metrics.counts.proc}×) · Lifesteal ${f(r.metrics.lifeHeal)}</div><div class="tip">${esc(DATA.modelNote)}</div></div><details class="notes"><summary>Referensi build dengan sepatu (bukan pilihan manual)</summary>${r.alternatives.map(x=>`<div class="why"><b>${esc(x.label)} · indeks ${f(x.metrics.expected)} / peak ${f(x.metrics.peak)} · skor draft ${f(x.autoScore)}</b><span>${esc(x.order.map(i=>DATA.items[i].label).join(' → '))}</span></div>`).join('')}</details><details class="notes" ${selected.enemy.length||selected.ally.length?'open':''}><summary>Counter & sinergi hero terpilih</summary>${r.enemyProfiles.map(x=>`<div class="why"><b>⚔ ${esc(x.name)} · ancaman ${x.counterScore}/100</b><span>${esc(x.threat)}</span><span>${esc(x.response)}</span></div>`).join('')}${r.allyProfiles.map(x=>`<div class="why"><b>🛡 ${esc(x.name)} · sinergi ${x.synergyScore}/100</b><span>${esc(x.ally)}</span></div>`).join('')||''}${!selected.enemy.length&&!selected.ally.length?'<div class="tip">Pilih hero untuk analisis matchup.</div>':''}</details>`;}
 
 }catch(e){
   console.error('Clint Lab Core',e);

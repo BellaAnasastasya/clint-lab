@@ -1,4 +1,4 @@
-const CACHE='clint-lab-shell-v17';
+const CACHE='clint-lab-shell-v18';
 const ART='clint-lab-art-v4';
 const DATA='clint-lab-data-v2';
 const LEGACY_DATA='clint-lab-data-v1';
