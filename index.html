@@ -216,7 +216,7 @@ function adaptCore(core){
       const windows=[3,5,10],out={},counts={skill:0,enhanced:0,basic:0,proc:0},breakdown={skill:0,enhanced:0,basic:0,proc:0,item:0};
       const fillerRate=.42-.24*pressure, healBase=param('endless','healBase',80),healRatio=param('endless','healPhysicalAttackPct',40)/100;
       let time=0,nextS1=0,nextUlt=0,charges=coeff.ultCharges,nextRecharge=Infinity,nextProc=0,nextAttack=0;
-      let heal3=0;
+      let heal3=0,procHeal3=0;
       let damage=0,wi=0,procHeal=0,lifeHeal=0,lastAttack=-Infinity;
       function add(type,value){damage+=value;breakdown[type]+=value;}
       function checkpoint(){while(wi<windows.length&&time>=windows[wi]-1e-8)out[windows[wi++]]=damage;}
@@ -248,6 +248,7 @@ function adaptCore(core){
           add('proc',a*procPct);counts.proc++;procHeal+=healBase+a*healRatio;nextProc=time+procCD;
         }
         if(time<3-1e-8){
+          procHeal3=procHeal*received;
           heal3=(lifeHeal+procHeal)*received;
         }
         if(counts.enhanced===1&&enhanced&&hepta)add('item',hepta*factor);
@@ -278,8 +279,14 @@ function adaptCore(core){
       const nonCritHeal=(passive.normal*t.lifesteal/100+firstProc)*received;
       // Expected deficits at first contact and within a short trade, not a prediction of current HP.
       const effective=(v,missing)=>.35*Math.min(v,missing*.5)+.65*Math.min(v,missing*1.5);
-      const healFit=.50*effective(firstHeal,340)/340+.18*effective(nonCritHeal,340)/340+
-        .22*effective(heal3,700)/700+.10*effective(sustain,1750)/1750;
+      // Balanced: reduce only the scoring weight of lifesteal as Endless covers the expected deficit.
+      const procFirst=firstProc*received;
+      const lifeWeight=1-.20*Math.min(1,procFirst/340);
+      const weightedHeal=(total,procPart)=>procPart+(total-procPart)*lifeWeight;
+      const healFit=.50*effective(weightedHeal(firstHeal,procFirst),340)/340+
+        .18*effective(weightedHeal(nonCritHeal,procFirst),340)/340+
+        .22*effective(weightedHeal(heal3,procHeal3),700)/700+
+        .10*effective(weightedHeal(sustain,procHeal*received),1750)/1750;
       const critTrue=atk*mult*chance*critTruePct;
       const trueFit=.75*(proc+critTrue)/450+.25*(breakdown.proc+critTrue*counts.enhanced)/2200;
       const survival=cap(hpBonus/800,0,.8)*(.6+.4*pressure)+won*1.65+shield*1.35+bootDefense+(has('immortal')&&hardDive?.65:0);
